@@ -11,7 +11,7 @@ const fixture = fileURLToPath(new URL('./helpers/mockMcpServer.js', import.meta.
 
 test('init dry-run discovers stdio servers and skips HTTP entries', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'mcp-mux-init-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 }));
   const source = join(directory, 'client.json');
   await writeFile(source, JSON.stringify({ mcpServers: {
     alpha: { command: 'node', args: ['server.js'] },
@@ -27,7 +27,7 @@ test('init dry-run discovers stdio servers and skips HTTP entries', async (t) =>
 
 test('repo-local config refuses a literal sensitive value', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'mcp-mux-secret-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 }));
   const output = join(directory, 'mcp-mux.json');
   const cliSource = JSON.stringify({ mcpServers: { git: { command: 'git', env: { API_TOKEN: 'literal-secret-value' } } } });
   const content = join(directory, 'generated.json');
@@ -49,7 +49,7 @@ test('doctor returns a JSON token-savings report and tears down probes', async (
 
 test('doctor probes a configured server, reports schemas, and leaves no upstream process', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'mcp-mux-doctor-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 }));
   const pidFile = join(directory, 'upstream.pid');
   const config = join(directory, 'config.json');
   await writeFile(config, JSON.stringify({

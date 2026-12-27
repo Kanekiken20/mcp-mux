@@ -21,7 +21,7 @@ interface RunningClient {
   events: EventEmitter;
   request(id: string | number, method: string, params?: object): Promise<Record<string, unknown>>;
   waitNotification(method: string): Promise<Record<string, unknown>>;
-  close(): void;
+  close(): Promise<void>;
 }
 
 function waitFor<T>(promise: Promise<T>, timeoutMs = 6000): Promise<T> {
@@ -81,9 +81,21 @@ function startClient(config: string, socket: string, cwd: string, passthrough = 
       if (present) return present;
       return waitFor(new Promise<Record<string, unknown>>((resolve) => events.once(method, resolve)));
     },
-    close() {
+    async close() {
+      const waitForExit = (timeoutMs: number): Promise<boolean> => new Promise((resolve) => {
+        if (child.exitCode !== null || child.signalCode !== null) return resolve(true);
+        const timer = setTimeout(() => resolve(false), timeoutMs);
+        timer.unref();
+        child.once('exit', () => {
+          clearTimeout(timer);
+          resolve(true);
+        });
+      });
+      if (child.exitCode !== null || child.signalCode !== null) return;
       child.stdin?.end();
-      child.kill();
+      if (await waitForExit(2000)) return;
+      try { child.kill(); } catch { /* The client may have exited while cleanup was running. */ }
+      await waitForExit(1000);
     }
   };
 }
@@ -111,13 +123,13 @@ async function setup(t: { after(fn: () => void | Promise<void>): void }, scenari
   }));
   const clients: RunningClient[] = [];
   t.after(async () => {
-    for (const client of clients) client.close();
+    await Promise.all(clients.map((client) => client.close()));
     spawnSync(process.execPath, [cli, 'stop', '--config', config, '--socket', socket], { cwd: directory, stdio: 'ignore' });
     if (previousPidFile === undefined) delete process.env.MOCK_PID_FILE;
     else process.env.MOCK_PID_FILE = previousPidFile;
     if (previousCancelFile === undefined) delete process.env.MOCK_CANCEL_FILE;
     else process.env.MOCK_CANCEL_FILE = previousCancelFile;
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
   });
   return {
     directory, config, socket, pidFile, cancelFile, clients,
