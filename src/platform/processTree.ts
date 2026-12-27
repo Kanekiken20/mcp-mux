@@ -5,20 +5,32 @@ export async function terminateProcessTree(child: ChildProcess, graceMs = 2000):
   if (process.platform === 'win32') {
     await new Promise<void>((resolve) => {
       const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-      killer.once('error', () => { child.kill(); resolve(); });
-      killer.once('exit', () => { if (child.exitCode === null) child.kill(); resolve(); });
+      const fallback = (): void => {
+        try { child.kill(); } catch { /* The process may have already exited. */ }
+        resolve();
+      };
+      killer.once('error', fallback);
+      killer.once('exit', fallback);
     });
     return;
   }
-  try { process.kill(-child.pid, 'SIGTERM'); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-  }
+  const signalGroup = (signal: NodeJS.Signals): void => {
+    try {
+      process.kill(-child.pid!, signal);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ESRCH' || code === 'EPERM') {
+        try { child.kill(signal); } catch { /* The child may be an exited or zombie process. */ }
+      } else {
+        try { child.kill(signal); } catch { /* Prefer a best-effort teardown over an unhandled kill error. */ }
+      }
+    }
+  };
+  signalGroup('SIGTERM');
   await new Promise<void>((resolve) => {
     if (child.exitCode !== null) return resolve();
     const timer = setTimeout(() => {
-      try { process.kill(-child.pid!, 'SIGKILL'); } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') child.kill('SIGKILL');
-      }
+      signalGroup('SIGKILL');
       resolve();
     }, graceMs);
     timer.unref();

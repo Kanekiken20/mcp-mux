@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline';
 import { EventEmitter } from 'node:events';
 import { connect } from 'node:net';
 import { getIpcPaths } from '../src/platform/ipcPath.js';
+import { randomUUID } from 'node:crypto';
 
 const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
 const cli = join(projectRoot, 'dist', 'cli.js');
@@ -90,7 +91,9 @@ function startClient(config: string, socket: string, cwd: string, passthrough = 
 async function setup(t: { after(fn: () => void | Promise<void>): void }, scenario = 'normal', callTimeoutMs = 1000) {
   const directory = await mkdtemp(join(tmpdir(), 'mcp-mux-test-'));
   const config = join(directory, 'config.json');
-  const socket = join(directory, `daemon-${process.pid}-${Math.random().toString(16).slice(2)}.sock`);
+  const socket = process.platform === 'win32'
+    ? `\\\\.\\pipe\\mcp-mux-test-${randomUUID()}`
+    : join(directory, `daemon-${process.pid}-${randomUUID()}.sock`);
   const pidFile = join(directory, 'upstream.pid');
   const cancelFile = join(directory, 'cancelled.marker');
   const previousPidFile = process.env.MOCK_PID_FILE;
