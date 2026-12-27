@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs';
+import { existsSync, readFileSync, mkdirSync, writeFileSync, chmodSync, realpathSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
-import { dirname, resolve, join } from 'node:path';
+import { basename, dirname, resolve, join } from 'node:path';
 import { SENSITIVE_ENV_KEY_RE } from '../util/redact.js';
 
 interface ClientEntry {
@@ -57,7 +57,19 @@ export function generateConfig(servers: Record<string, ClientEntry>): object {
 
 export function writeGeneratedConfig(content: string, output: string, force = false, cwd = process.cwd()): void {
   const destination = resolve(cwd, output);
-  if (destination === resolve(cwd, 'mcp-mux.json')) {
+  const canonicalPath = (path: string): string => {
+    let canonical: string;
+    try {
+      canonical = realpathSync(path);
+    } catch {
+      canonical = resolve(path);
+    }
+    return process.platform === 'win32' ? canonical.toLowerCase() : canonical;
+  };
+  const outputName = basename(destination);
+  const isRepoLocalConfig = (process.platform === 'win32' ? outputName.toLowerCase() : outputName) === 'mcp-mux.json'
+    && canonicalPath(dirname(destination)) === canonicalPath(cwd);
+  if (isRepoLocalConfig) {
     const parsed = JSON.parse(content) as { servers?: Record<string, ClientEntry> };
     for (const [server, config] of Object.entries(parsed.servers ?? {})) {
       for (const [key, value] of Object.entries(config.env ?? {})) {
